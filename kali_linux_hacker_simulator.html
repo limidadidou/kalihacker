@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kali Linux Hacker Simulator — root@kali</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: JetBrains Mono & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['"JetBrains Mono"', 'monospace'],
+            sans: ['"Inter"', 'sans-serif'],
+          },
+          colors: {
+            kali: {
+              bg: '#0a0e12',
+              panel: '#0f151c',
+              border: '#1e293b',
+              green: '#00ff9c',
+              cyan: '#00e5ff',
+              amber: '#ffb000',
+              red: '#ff3b5c',
+              purple: '#a855f7',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --term-accent: #00ff9c;
+      --term-accent-dim: rgba(0, 255, 156, 0.15);
+      --term-secondary: #00e5ff;
+      --term-bg: #0a0e12;
+      --term-glow: 0 0 8px rgba(0, 255, 156, 0.35);
+    }
+
+    [data-theme="cyan"] {
+      --term-accent: #00e5ff;
+      --term-accent-dim: rgba(0, 229, 255, 0.15);
+      --term-secondary: #38bdf8;
+      --term-glow: 0 0 8px rgba(0, 229, 255, 0.35);
+    }
+
+    [data-theme="amber"] {
+      --term-accent: #ffb000;
+      --term-accent-dim: rgba(255, 176, 0, 0.15);
+      --term-secondary: #f97316;
+      --term-glow: 0 0 8px rgba(255, 176, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: var(--term-bg);
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', monospace;
+      overflow: hidden;
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+    }
+
+    /* Efeito CRT / Scanlines */
+    .crt-overlay {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%,
+        rgba(0, 0, 0, 0.22) 50%
+      );
+      background-size: 100% 3px;
+      opacity: 0.55;
+      transition: opacity 0.25s ease;
+    }
+
+    .crt-overlay.hidden-crt {
+      opacity: 0;
+    }
+
+    .accent-text {
+      color: var(--term-accent);
+      text-shadow: var(--term-glow);
+    }
+
+    .accent-border {
+      border-color: var(--term-accent);
+    }
+
+    .accent-bg-dim {
+      background-color: var(--term-accent-dim);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0a0e12;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--term-accent);
+    }
+
+    /* Cursor piscando */
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink {
+      animation: blink 1s step-end infinite;
+      background-color: var(--term-accent);
+      box-shadow: var(--term-glow);
+    }
+
+    /* No scrollbar para barra de chips mobile */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Animação de pulso suave */
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    .soft-pulse {
+      animation: softPulse 2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen select-text">
+  <!-- Overlay CRT / Scanlines -->
+  <div id="crtOverlay" class="crt-overlay"></div>
+
+  <!-- Canvas Fullscreen para o efeito Matrix -->
+  <canvas id="matrixCanvas" class="fixed inset-0 z-[60] hidden bg-black cursor-pointer"></canvas>
+  <div id="matrixHint" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[61] hidden px-4 py-2 rounded-full bg-black/80 border border-emerald-500/60 text-emerald-400 text-xs font-mono shadow-lg pointer-events-none">
+    Pressione qualquer tecla ou toque na tela para sair do Matrix
+  </div>
+
+  <!-- Barra Superior Estilo Kali Linux -->
+  <header class="flex items-center justify-between px-3 py-1.5 bg-[#0c1218] border-b border-slate-800/90 text-xs shrink-0 z-20 gap-2">
+    <!-- Esquerda: Logo Kali + Status do Sistema -->
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Mini Logo SVG Dragão/Terminal -->
+        <svg class="w-4 h-4 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        <span class="font-bold tracking-wider accent-text hidden sm:inline">KALI</span>
+        <span id="statusBadge" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-semibold truncate">root@kali</span>
+      </div>
+
+      <!-- Métricas CPU/RAM/IP (visível em md+) -->
+      <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-400 border-l border-slate-800 pl-3">
+        <span class="flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 soft-pulse"></span>
+          CPU: <strong id="cpuVal" class="text-slate-200 font-mono w-8">12%</strong>
+        </span>
+        <span>RAM: <strong id="ramVal" class="text-slate-200 font-mono">1.4/8G</strong></span>
+        <span>IP: <strong class="text-cyan-400 font-mono">10.13.37.42</strong></span>
+      </div>
+    </div>
+
+    <!-- Direita: Controles, Tema, CRT, Relógio e Painel -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <!-- Seletor de Tema -->
+      <div class="flex items-center gap-1 bg-slate-900/90 border border-slate-800 rounded-md p-0.5">
+        <button onclick="setTheme('green')" title="Verde Neon" class="w-3.5 h-3.5 rounded-sm bg-[#00ff9c] hover:scale-110 transition"></button>
+        <button onclick="setTheme('cyan')" title="Ciano Cyber" class="w-3.5 h-3.5 rounded-sm bg-[#00e5ff] hover:scale-110 transition"></button>
+        <button onclick="setTheme('amber')" title="Âmbar Retro" class="w-3.5 h-3.5 rounded-sm bg-[#ffb000] hover:scale-110 transition"></button>
+      </div>
+
+      <!-- Toggle CRT -->
+      <button id="crtToggleBtn" onclick="toggleCRT()" class="px-2 py-1 rounded-md border border-slate-700 bg-slate-900/80 hover:border-slate-500 text-[11px] text-slate-300 transition flex items-center gap-1" title="Ativar/Desativar Scanlines CRT">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" id="crtDot"></span>
+        CRT
+      </button>
+
+      <!-- Botão Missões / Guia -->
+      <button onclick="toggleSidebar()" class="px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-semibold accent-text transition flex items-center gap-1.5">
+        <span>🎯</span>
+        <span class="hidden sm:inline">Missões CTF</span>
+        <span id="ctfCounterBadge" class="px-1.5 py-0.2 rounded-full bg-black/50 text-[10px]">0/4</span>
+      </button>
+
+      <!-- Relógio -->
+      <span id="clock" class="hidden sm:inline text-[11px] text-slate-400 font-mono pl-1">00:00:00</span>
+
+      <!-- Botões de Janela Decorativos -->
+      <div class="hidden lg:flex items-center gap-1.5 pl-2 border-l border-slate-800">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80 cursor-pointer" title="Minimizar"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80 cursor-pointer" title="Maximizar"></span>
+        <span onclick="clearTerminal()" class="w-2.5 h-2.5 rounded-full bg-rose-500/80 cursor-pointer" title="Limpar terminal"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Área Principal: Terminal + Sidebar Colapsável -->
+  <div class="flex flex-1 min-h-0 overflow-hidden relative">
+    <!-- Coluna do Terminal -->
+    <main class="flex-1 flex flex-col min-w-0 bg-[#0a0e12] relative">
+      <!-- Abas de Terminal -->
+      <div class="flex items-center justify-between px-3 py-1 bg-[#0d131a] border-b border-slate-800/70 text-[11px] shrink-0">
+        <div class="flex items-center gap-1">
+          <div class="flex items-center gap-2 px-3 py-1 rounded-t-md bg-[#0a0e12] border-t border-x border-slate-700/70 text-slate-200 font-medium">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="tabTitle">root@kali: ~</span>
+          </div>
+          <span class="px-2 py-1 text-slate-500 hidden sm:inline">bash 5.2</span>
+        </div>
+        <div class="flex items-center gap-2 text-slate-500">
+          <span class="hidden md:inline">Use <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300 text-[10px]">Tab</kbd> autocompletar</span>
+          <span class="hidden md:inline">• <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300 text-[10px]">↑↓</kbd> histórico</span>
+        </div>
+      </div>
+
+      <!-- Output do Terminal -->
+      <div id="terminalOutput" onclick="focusInput()" class="flex-1 overflow-y-auto p-3 sm:p-4 text-[13px] sm:text-sm leading-relaxed space-y-1 cursor-text">
+        <!-- Conteúdo inserido dinamicamente via JS -->
+      </div>
+
+      <!-- Chips Rápidos (Excelente para Mobile e Teste Rápido) -->
+      <div class="flex items-center gap-1.5 px-3 py-1.5 bg-[#0c1218] border-t border-slate-800/80 overflow-x-auto no-scrollbar shrink-0">
+        <span class="text-[10px] text-slate-500 uppercase tracking-wider shrink-0 mr-1">Rápido:</span>
+        <button onclick="runQuickCmd('help')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 transition">help</button>
+        <button onclick="runQuickCmd('neofetch')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] text-cyan-300 transition">neofetch</button>
+        <button onclick="runQuickCmd('ls -la')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 transition">ls -la</button>
+        <button onclick="runQuickCmd('nmap 192.168.1.10')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/40 text-[11px] accent-text transition">nmap 192.168.1.10</button>
+        <button onclick="runQuickCmd('crack 5f4dcc3b5aa765d61d8327deb882cf99')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-amber-500/40 text-[11px] text-amber-300 transition">crack hash</button>
+        <button onclick="runQuickCmd('ssh admin@192.168.1.10')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-cyan-500/40 text-[11px] text-cyan-300 transition">ssh servidor</button>
+        <button onclick="runQuickCmd('matrix')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/40 text-[11px] text-emerald-400 transition">matrix</button>
+        <button onclick="runQuickCmd('hack')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-rose-500/40 text-[11px] text-rose-400 transition">hack</button>
+        <button onclick="runQuickCmd('clear')" class="shrink-0 px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-400 transition">clear</button>
+      </div>
+
+      <!-- Linha de Input do Comando -->
+      <div class="flex items-center gap-2 px-3 sm:px-4 py-2.5 bg-[#0a0e12] border-t border-slate-800/90 shrink-0">
+        <span id="promptLabel" class="text-[13px] sm:text-sm font-bold shrink-0 whitespace-nowrap">
+          <span class="text-rose-500">┌──(</span><span class="accent-text">root㉿kali</span><span class="text-rose-500">)-[</span><span class="text-slate-100" id="promptPath">~</span><span class="text-rose-500">]</span><span class="text-slate-500 ml-1">$</span>
+        </span>
+        <div class="relative flex-1 flex items-center min-w-0">
+          <input
+            id="commandInput"
+            type="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="Digite um comando (ex: help)..."
+            class="w-full bg-transparent border-none outline-none text-[13px] sm:text-sm text-slate-100 placeholder-slate-600 font-mono caret-emerald-400"
+          />
+        </div>
+        <button onclick="handleExecuteFromButton()" class="sm:hidden px-2.5 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold shrink-0">
+          ↵
+        </button>
+      </div>
+    </main>
+
+    <!-- Painel Lateral Colapsável: Missões CTF & Guia Rápido -->
+    <aside id="sidebar" class="w-80 max-w-[90vw] bg-[#0d131a] border-l border-slate-800 flex flex-col shrink-0 transition-all duration-300 z-30 absolute right-0 top-0 bottom-0 lg:relative translate-x-full lg:translate-x-0">
+      <!-- Header do Painel -->
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+        <div class="flex items-center gap-2">
+          <span class="text-base">🎯</span>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">Central de Missões</h2>
+        </div>
+        <button onclick="toggleSidebar()" class="text-slate-400 hover:text-white text-sm px-1.5 py-0.5 rounded hover:bg-slate-800 transition">✕</button>
+      </div>
+
+      <!-- Abas Internas: Missões / Guia -->
+      <div class="grid grid-cols-2 border-b border-slate-800 text-xs font-semibold">
+        <button id="tabBtnMissions" onclick="switchSideTab('missions')" class="py-2.5 text-center border-b-2 accent-border accent-text bg-slate-900/40 transition">Missões CTF</button>
+        <button id="tabBtnGuide" onclick="switchSideTab('guide')" class="py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Guia Rápido</button>
+      </div>
+
+      <!-- Conteúdo: Missões CTF -->
+      <div id="sideTabMissions" class="flex-1 overflow-y-auto p-3.5 space-y-3">
+        <!-- Barra de Progresso -->
+        <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+          <div class="flex justify-between text-[11px] mb-1.5">
+            <span class="text-slate-400">Progresso CTF</span>
+            <span id="ctfProgressText" class="accent-text font-bold">0 de 4</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="ctfProgressBar" class="h-full bg-emerald-400 transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Lista de Missões (renderizada por JS) -->
+        <div id="missionsList" class="space-y-2.5"></div>
+
+        <!-- Validador de Flag -->
+        <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+          <label class="text-[11px] font-semibold text-slate-300 block">Enviar Flag Capturada</label>
+          <div class="flex gap-1.5">
+            <input id="flagInput" type="text" placeholder="FLAG{...}" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0a0e12] border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-400 font-mono" />
+            <button onclick="submitFlag()" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 text-xs font-bold transition shrink-0">OK</button>
+          </div>
+          <p id="flagFeedback" class="text-[11px] hidden"></p>
+        </div>
+      </div>
+
+      <!-- Conteúdo: Guia Rápido -->
+      <div id="sideTabGuide" class="flex-1 overflow-y-auto p-3.5 space-y-3 hidden text-xs">
+        <div class="space-y-1.5">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">Sistema & Arquivos</h3>
+          <div class="space-y-1 font-mono text-[11px] text-slate-300 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+            <div><span class="accent-text">ls -la</span> — listar tudo</div>
+            <div><span class="accent-text">cd &lt;dir&gt;</span> — entrar em pasta</div>
+            <div><span class="accent-text">cat &lt;arq&gt;</span> — ler arquivo</div>
+            <div><span class="accent-text">pwd</span> — diretório atual</div>
+            <div><span class="accent-text">mkdir / touch / rm</span> — gerenciar</div>
+            <div><span class="accent-text">echo "txt" &gt; a.txt</span> — escrever</div>
+            <div><span class="accent-text">grep &lt;txt&gt; &lt;arq&gt;</span> — filtrar</div>
+            <div><span class="accent-text">find &lt;nome&gt;</span> — buscar</div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Hacking & Rede (Simulado)</h3>
+          <div class="space-y-1 font-mono text-[11px] text-slate-300 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+            <div><span class="text-amber-300">nmap &lt;ip&gt;</span> — escanear portas</div>
+            <div><span class="text-amber-300">ping &lt;host&gt;</span> — testar conexão</div>
+            <div><span class="text-amber-300">whois &lt;dom&gt;</span> — dados do domínio</div>
+            <div><span class="text-amber-300">ssh user@ip</span> — acesso remoto</div>
+            <div><span class="text-amber-300">hydra &lt;ip&gt;</span> — força bruta</div>
+            <div><span class="text-amber-300">crack &lt;hash&gt;</span> — quebrar MD5</div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-purple-400">Extras & Diversão</h3>
+          <div class="space-y-1 font-mono text-[11px] text-slate-300 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+            <div><span class="text-purple-300">neofetch</span> — info do sistema</div>
+            <div><span class="text-purple-300">matrix</span> — chuva de código</div>
+            <div><span class="text-purple-300">hack</span> — ataque cinematográfico</div>
+            <div><span class="text-purple-300">clear</span> — limpar tela</div>
+            <div><span class="text-purple-300">exit</span> — sair do SSH</div>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500 leading-relaxed pt-1 border-t border-slate-800">
+          Aviso: Todas as ações de rede, IPs e invasões neste simulador são 100% fictícias e rodam apenas no seu navegador para fins educativos.
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // =========================================================================
+    // ESTADO GLOBAL DO SIMULADOR
+    // =========================================================================
+    const state = {
+      cwd: '/home/root',
+      env: 'local', // 'local' | 'remote'
+      user: 'root',
+      host: 'kali',
+      history: [],
+      historyIndex: -1,
+      isBusy: false,
+      crtEnabled: true,
+      sidebarOpen: window.innerWidth >= 1024,
+      completedMissions: new Set(),
+      matrixActive: false,
+      matrixAnimId: null,
+    };
+
+    // Sistema de Arquivos Virtual (Local - Kali)
+    const localFS = {
+      '/': {
+        type: 'dir',
+        children: {
+          home: {
+            type: 'dir',
+            children: {
+              root: {
+                type: 'dir',
+                children: {
+                  'readme.txt': {
+                    type: 'file',
+                    content:
+`=== BEM-VINDO AO KALI LINUX SIMULATOR ===
+Agente, sua missão é investigar o servidor corporativo suspeito.
+
+Dica inicial:
+1. Explore o arquivo 'notes.txt' e 'targets.txt'.
+2. Use 'cat .secret_flag' para capturar sua primeira flag de treino!
+   (Use 'ls -la' para ver arquivos ocultos).
+
+Boa caçada, hacker.`
+                  },
+                  '.secret_flag': {
+                    type: 'file',
+                    content: `Parabéns! Você encontrou um arquivo oculto.\nAqui está sua primeira flag:\n\nFLAG{HIDDEN_FILES_MASTER}`
+                  },
+                  'notes.txt': {
+                    type: 'file',
+                    content:
+`[ANOTAÇÕES PESSOAIS - 2026]
+- O alvo principal está em 192.168.1.10 (darkcorp.local).
+- Preciso rodar um scan com 'nmap 192.168.1.10' para checar portas.
+- Interceptei um hash MD5 do administrador:
+  5f4dcc3b5aa765d61d8327deb882cf99
+- Tente quebrar com: crack 5f4dcc3b5aa765d61d8327deb882cf99`
+                  },
+                  Desktop: {
+                    type: 'dir',
+                    children: {
+                      'targets.txt': {
+                        type: 'file',
+                        content:
+`# ALVOS AUTORIZADOS (LABORATÓRIO)
+192.168.1.10   darkcorp.local    (SSH, HTTP, MySQL)
+10.0.0.55      firewall.local    (Filtrado)
+172.16.4.20    vault.darkcorp    (Restrito)`
+                      }
+                    }
+                  },
+                  tools: {
+                    type: 'dir',
+                    children: {
+                      'wordlist.txt': {
+                        type: 'file',
+                        content: `admin\n123456\npassword\nroot\nkali\ntoor\ndarkcorp2026\nletmein\nqwerty`
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          etc: {
+            type: 'dir',
+            children: {
+              'passwd': {
+                type: 'file',
+                content:
+`root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+kali:x:1000:1000:Kali User:/home/kali:/bin/bash
+admin:x:1001:1001:SysAdmin:/home/admin:/bin/bash`
+              },
+              'hostname': {
+                type: 'file',
+                content: `kali`
+              }
+            }
+          },
+          var: {
+            type: 'dir',
+            children: {
+              log: {
+                type: 'dir',
+                children: {
+                  'auth.log': {
+                    type: 'file',
+                    content:
+`Dec 27 09:12:04 kali sshd[1422]: Accepted publickey for root from 10.13.37.1 port 54120
+Dec 27 09:45:19 kali sshd[1589]: Failed password for invalid user guest from 192.168.1.10 port 49211
+Dec 27 10:02:33 kali sudo:   root : TTY=pts/0 ; PWD=/home/root ; COMMAND=/usr/bin/nmap 192.168.1.10
+Dec 27 10:15:01 kali sshd[1602]: Flag de auditoria: FLAG{LOGS_DONT_LIE}`
+                  }
+                }
+              }
+            }
+          },
+          tmp: {
+            type: 'dir',
+            children: {}
+          }
+        }
+      }
+    };
+
+    // Sistema de Arquivos Virtual (Remoto - SSH darkcorp 192.168.1.10)
+    const remoteFS = {
+      '/': {
+        type: 'dir',
+        children: {
+          home: {
+            type: 'dir',
+            children: {
+              admin: {
+                type: 'dir',
+                children: {
+                  'welcome.txt': {
+                    type: 'file',
+                    content:
+`=== DARKCORP INTERNAL SERVER (192.168.1.10) ===
+Acesso SSH autenticado como 'admin'.
+Os arquivos confidenciais estão em /home/admin/secrets/`
+                  },
+                  secrets: {
+                    type: 'dir',
+                    children: {
+                      'flag.txt': {
+                        type: 'file',
+                        content:
+`ACESSO ROOT CONCEDIDO AO COFRE DARKCORP!
+Você invadiu o servidor remoto com sucesso.
+
+FLAG{SSH_REMOTE_BREACH}`
+                      },
+                      'db_backup.sql': {
+                        type: 'file',
+                        content: `-- Backup simulado DarkCorp\nINSERT INTO users VALUES (1, 'ceo', 'super_secret_hash');\n-- Status: criptografado`
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          var: {
+            type: 'dir',
+            children: {
+              www: {
+                type: 'dir',
+                children: {
+                  'index.html': {
+                    type: 'file',
+                    content: `<h1>DarkCorp Intranet</h1><p>Em manutenção...</p>`
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    };
+
+    // Missões CTF
+    const missions = [
+      {
+        id: 'm1',
+        title: '1. Arquivos Ocultos',
+        desc: 'Liste arquivos ocultos na pasta inicial com `ls -la` e leia o arquivo secreto.',
+        hint: 'cat .secret_flag',
+        flag: 'FLAG{HIDDEN_FILES_MASTER}'
+      },
+      {
+        id: 'm2',
+        title: '2. Quebra de Hash MD5',
+        desc: 'Leia `notes.txt`, copie o hash MD5 e quebre usando o comando `crack <hash>`.',
+        hint: 'crack 5f4dcc3b5aa765d61d8327deb882cf99',
+        flag: 'FLAG{PASSWORD_CRACKED}'
+      },
+      {
+        id: 'm3',
+        title: '3. Auditoria de Logs',
+        desc: 'Vasculhe o arquivo `/var/log/auth.log` para encontrar uma flag escondida.',
+        hint: 'cat /var/log/auth.log',
+        flag: 'FLAG{LOGS_DONT_LIE}'
+      },
+      {
+        id: 'm4',
+        title: '4. Invasão SSH Remota',
+        desc: 'Conecte no servidor alvo via SSH (`ssh admin@192.168.1.10`) e leia `secrets/flag.txt`.',
+        hint: 'ssh admin@192.168.1.10',
+        flag: 'FLAG{SSH_REMOTE_BREACH}'
+      }
+    ];
+
+    const availableCommands = [
+      'help', 'ls', 'cd', 'pwd', 'cat', 'mkdir', 'touch', 'rm', 'echo', 'clear',
+      'whoami', 'id', 'uname', 'date', 'history', 'grep', 'find', 'neofetch',
+      'nmap', 'ping', 'whois', 'ssh', 'hydra', 'crack', 'matrix', 'hack', 'exit'
+    ];
+
+    // Elementos DOM
+    const terminalOutput = document.getElementById('terminalOutput');
+    const commandInput = document.getElementById('commandInput');
+    const promptPathEl = document.getElementById('promptPath');
+    const promptLabelEl = document.getElementById('promptLabel');
+    const tabTitleEl = document.getElementById('tabTitle');
+    const statusBadgeEl = document.getElementById('statusBadge');
+
+    // =========================================================================
+    // UTILITÁRIOS DO SISTEMA DE ARQUIVOS
+    // =========================================================================
+    function getCurrentFS() {
+      return state.env === 'local' ? localFS : remoteFS;
+    }
+
+    function resolvePath(inputPath) {
+      const home = state.env === 'local' ? '/home/root' : '/home/admin';
+      if (!inputPath || inputPath === '~') return home;
+      let path = inputPath.startsWith('~') ? home + inputPath.slice(1) : inputPath;
+      if (!path.startsWith('/')) {
+        path = (state.cwd === '/' ? '' : state.cwd) + '/' + path;
+      }
+      const parts = path.split('/').filter(Boolean);
+      const stack = [];
+      for (const p of parts) {
+        if (p === '.') continue;
+        if (p === '..') stack.pop();
+        else stack.push(p);
+      }
+      return '/' + stack.join('/');
+    }
+
+    function getNode(absPath) {
+      const fs = getCurrentFS();
+      if (absPath === '/') return fs['/'];
+      const parts = absPath.split('/').filter(Boolean);
+      let node = fs['/'];
+      for (const p of parts) {
+        if (!node || node.type !== 'dir' || !node.children[p]) return null;
+        node = node.children[p];
+      }
+      return node;
+    }
+
+    function getParentAndName(absPath) {
+      const parts = absPath.split('/').filter(Boolean);
+      const name = parts.pop();
+      const parentPath = '/' + parts.join('/');
+      return { parent: getNode(parentPath), name, parentPath };
+    }
+
+    function formatPromptPath() {
+      const home = state.env === 'local' ? '/home/root' : '/home/admin';
+      if (state.cwd === home) return '~';
+      if (state.cwd.startsWith(home + '/')) return '~' + state.cwd.slice(home.length);
+      return state.cwd;
+    }
+
+    function updatePromptUI() {
+      const displayPath = formatPromptPath();
+      const userHost = `${state.user}㉿${state.host}`;
+      const shortUserHost = `${state.user}@${state.host}`;
+      promptPathEl.textContent = displayPath;
+      tabTitleEl.textContent = `${shortUserHost}: ${displayPath}`;
+      statusBadgeEl.textContent = shortUserHost;
+
+      if (state.env === 'remote') {
+        statusBadgeEl.className = 'px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold truncate';
+        promptLabelEl.innerHTML = `<span class="text-amber-500">┌──(</span><span class="text-amber-300">${userHost}</span><span class="text-amber-500">)-[</span><span class="text-slate-100" id="promptPath">${displayPath}</span><span class="text-amber-500">]</span><span class="text-slate-500 ml-1">$</span>`;
+      } else {
+        statusBadgeEl.className = 'px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-semibold truncate';
+        promptLabelEl.innerHTML = `<span class="text-rose-500">┌──(</span><span class="accent-text">${userHost}</span><span class="text-rose-500">)-[</span><span class="text-slate-100" id="promptPath">${displayPath}</span><span class="text-rose-500">]</span><span class="text-slate-500 ml-1">$</span>`;
+      }
+    }
+
+    // =========================================================================
+    // SAÍDA NO TERMINAL
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function printLine(html, className = '') {
+      const div = document.createElement('div');
+      div.className = `whitespace-pre-wrap break-words ${className}`;
+      div.innerHTML = html;
+      terminalOutput.appendChild(div);
+      terminalOutput.scrollTop = terminalOutput.scrollHeight;
+      return div;
+    }
+
+    function printCommandEcho(cmd) {
+      const displayPath = formatPromptPath();
+      const colorClass = state.env === 'remote' ? 'text-amber-300' : 'accent-text';
+      const bracketClass = state.env === 'remote' ? 'text-amber-500' : 'text-rose-500';
+      printLine(
+        `<span class="${bracketClass}">┌──(</span><span class="${colorClass} font-bold">${state.user}㉿${state.host}</span><span class="${bracketClass}">)-[</span><span class="text-slate-100">${displayPath}</span><span class="${bracketClass}">]</span> <span class="text-slate-500">$</span> <span class="text-white">${escapeHtml(cmd)}</span>`,
+        'pt-1.5'
+      );
+    }
+
+    function clearTerminal() {
+      terminalOutput.innerHTML = '';
+    }
+
+    function focusInput() {
+      const selection = window.getSelection();
+      if (!selection || selection.toString().length === 0) {
+        commandInput.focus();
+      }
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // =========================================================================
+    // BANNER INICIAL & NEOFETCH
+    // =========================================================================
+    function showWelcomeBanner() {
+      const ascii = `
+<span class="accent-text font-bold">  _  __     _ _   _     _                  </span>
+<span class="accent-text font-bold"> | |/ /__ _| (_) | |   (_)_ __  _   ___  __</span>
+<span class="accent-text font-bold"> | ' // _\` | | | | |   | | '_ \\| | | \\ \\/ /</span>
+<span class="accent-text font-bold"> | . \\ (_| | | | | |___| | | | | |_| |>  < </span>
+<span class="accent-text font-bold"> |_|\\_\\__,_|_|_| |_____|_|_| |_|\\__,_/_/\\_\\</span>`;
+      printLine(ascii);
+      printLine(`<span class="text-slate-400">Simulador Educativo Estilo Kali Linux — v2.6 (pt-BR)</span>`);
+      printLine(`<span class="text-slate-500">────────────────────────────────────────────────────────────────</span>`);
+      printLine(`Digite <span class="accent-text font-bold">help</span> para ver todos os comandos ou abra <span class="text-cyan-400 font-bold">Missões CTF</span> no topo.`);
+      printLine(`Dica: comece com <span class="text-amber-300">ls -la</span> ou <span class="text-amber-300">cat readme.txt</span>.\n`);
+    }
+
+    function cmdNeofetch() {
+      const logo = [
+        '      ..............      ',
+        '    ..,;:ccc,.            ',
+        "  ......'''''cc;          ",
+        '       .\'ccc;.            ',
+        '      ;ccc;.   ,c.        ',
+        '    .\'cc;.   \'c;          ',
+        '   .cc;.   ;c;            ',
+        '  .cc.   ;c;    .,c;.     ',
+        '  cc.   ;c;  .;cc;.       ',
+        '  \'c.   cc.;cc;.          ',
+        '   \'c;. \'cc;.             ',
+      ];
+      const info = [
+        `<span class="accent-text font-bold">${state.user}@${state.host}</span>`,
+        `<span class="text-slate-600">────────────────────────</span>`,
+        `<span class="text-cyan-400 font-bold">OS</span>: Kali GNU/Linux Rolling x86_64`,
+        `<span class="text-cyan-400 font-bold">Kernel</span>: 6.8.11-kali-amd64`,
+        `<span class="text-cyan-400 font-bold">Shell</span>: bash 5.2.21 (cyber-term)`,
+        `<span class="text-cyan-400 font-bold">Terminal</span>: KaliWebTTY`,
+        `<span class="text-cyan-400 font-bold">IP Local</span>: 10.13.37.42`,
+        `<span class="text-cyan-400 font-bold">Missões</span>: ${state.completedMissions.size}/${missions.length} concluídas`,
+        `<span class="text-cyan-400 font-bold">Status</span>: <span class="text-emerald-400">Online & Criptografado</span>`,
+        ``,
+        `<span class="inline-block w-3 h-3 bg-rose-500 rounded-sm mr-1"></span><span class="inline-block w-3 h-3 bg-emerald-400 rounded-sm mr-1"></span><span class="inline-block w-3 h-3 bg-amber-400 rounded-sm mr-1"></span><span class="inline-block w-3 h-3 bg-cyan-400 rounded-sm mr-1"></span><span class="inline-block w-3 h-3 bg-purple-500 rounded-sm"></span>`
+      ];
+      let out = '';
+      for (let i = 0; i < Math.max(logo.length, info.length); i++) {
+        const l = logo[i] || '                          ';
+        const r = info[i] || '';
+        out += `<span class="text-cyan-400">${escapeHtml(l)}</span>  ${r}\n`;
+      }
+      printLine(out);
+    }
+
+    // =========================================================================
+    // EXECUÇÃO DE COMANDOS
+    // =========================================================================
+    async function executeCommand(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+
+      // Salva no histórico
+      state.history.push(trimmed);
+      state.historyIndex = state.history.length;
+
+      printCommandEcho(trimmed);
+
+      // Tratamento simples de redirecionamento: echo texto > arquivo
+      if (trimmed.startsWith('echo ') && trimmed.includes('>')) {
+        handleEchoRedirect(trimmed);
+        return;
+      }
+
+      const parts = trimmed.split(/\s+/);
+      const cmd = parts[0].toLowerCase();
+      const args = parts.slice(1);
+
+      state.isBusy = true;
+      try {
+        switch (cmd) {
+          case 'help': cmdHelp(); break;
+          case 'clear': clearTerminal(); break;
+          case 'pwd': printLine(state.cwd); break;
+          case 'whoami': printLine(state.user); break;
+          case 'id': printLine(state.env === 'local' ? 'uid=0(root) gid=0(root) groups=0(root)' : 'uid=1001(admin) gid=1001(admin) groups=1001(admin),27(sudo)'); break;
+          case 'uname': printLine('Linux kali 6.8.11-kali-amd64 #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux'); break;
+          case 'date': printLine(new Date().toString()); break;
+          case 'history':
+            state.history.forEach((h, i) => printLine(`<span class="text-slate-500">${String(i + 1).padStart(3, ' ')}</span>  ${escapeHtml(h)}`));
+            break;
+          case 'echo':
+            printLine(escapeHtml(args.join(' ').replace(/^["']|["']$/g, '')));
+            break;
+          case 'ls': cmdLs(args); break;
+          case 'cd': cmdCd(args[0]); break;
+          case 'cat': cmdCat(args[0]); break;
+          case 'mkdir': cmdMkdir(args[0]); break;
+          case 'touch': cmdTouch(args[0]); break;
+          case 'rm': cmdRm(args[0]); break;
+          case 'grep': cmdGrep(args); break;
+          case 'find': cmdFind(args[0]); break;
+          case 'neofetch': cmdNeofetch(); break;
+          case 'nmap': await cmdNmap(args[0]); break;
+          case 'ping': await cmdPing(args[0]); break;
+          case 'whois': await cmdWhois(args[0]); break;
+          case 'ssh': await cmdSsh(args[0]); break;
+          case 'hydra': await cmdHydra(args[0]); break;
+          case 'crack': await cmdCrack(args[0]); break;
+          case 'hack': await cmdHack(); break;
+          case 'matrix': startMatrix(); break;
+          case 'exit': cmdExit(); break;
+          default:
+            printLine(`<span class="text-rose-400">bash: ${escapeHtml(cmd)}: comando não encontrado.</span> Digite <span class="accent-text">help</span> para listar os comandos.`);
+        }
+      } finally {
+        state.isBusy = false;
+        terminalOutput.scrollTop = terminalOutput.scrollHeight;
+      }
+    }
+
+    function cmdHelp() {
+      printLine(
+`<span class="accent-text font-bold">=== COMANDOS DISPONÍVEIS ===</span>
+
+<span class="text-cyan-400 font-bold">[Sistema & Arquivos]</span>
+  <span class="text-white">ls [-la]</span>              Lista arquivos e diretórios
+  <span class="text-white">cd &lt;dir&gt;</span>              Navega entre diretórios (ex: cd Desktop, cd ..)
+  <span class="text-white">pwd</span>                   Mostra o diretório atual
+  <span class="text-white">cat &lt;arquivo&gt;</span>         Exibe o conteúdo de um arquivo
+  <span class="text-white">mkdir &lt;pasta&gt;</span>         Cria um novo diretório
+  <span class="text-white">touch &lt;arquivo&gt;</span>       Cria um arquivo vazio
+  <span class="text-white">rm &lt;nome&gt;</span>             Remove um arquivo ou pasta
+  <span class="text-white">echo "txt" &gt; arq</span>      Escreve texto em um arquivo
+  <span class="text-white">grep &lt;txt&gt; &lt;arq&gt;</span>      Filtra linhas de um arquivo
+  <span class="text-white">find &lt;nome&gt;</span>           Busca arquivos no sistema
+  <span class="text-white">whoami / id / uname</span>   Informações do usuário e kernel
+  <span class="text-white">date / history</span>        Data atual e histórico de comandos
+  <span class="text-white">neofetch</span>              Logo ASCII e detalhes do sistema
+  <span class="text-white">clear</span>                 Limpa a tela do terminal
+
+<span class="text-amber-400 font-bold">[Hacking & Rede — Simulado]</span>
+  <span class="text-white">nmap &lt;ip/host&gt;</span>        Escaneia portas e serviços de um alvo
+  <span class="text-white">ping &lt;host&gt;</span>           Testa conectividade com pacotes ICMP
+  <span class="text-white">whois &lt;dominio&gt;</span>       Consulta dados fictícios de registro
+  <span class="text-white">ssh user@ip</span>           Conecta ao servidor remoto (ex: admin@192.168.1.10)
+  <span class="text-white">hydra &lt;alvo&gt;</span>          Simula ataque de força bruta SSH
+  <span class="text-white">crack &lt;hash&gt;</span>          Quebra um hash MD5 simulado
+  <span class="text-white">hack</span>                  Simulação cinematográfica de invasão
+  <span class="text-white">matrix</span>                Chuva de código estilo Matrix em tela cheia
+  <span class="text-white">exit</span>                  Encerra conexão SSH remota`
+      );
+    }
+
+    function cmdLs(args) {
+      const showAll = args.some(a => a.startsWith('-') && a.includes('a'));
+      const showLong = args.some(a => a.startsWith('-') && a.includes('l'));
+      const targetArg = args.find(a => !a.startsWith('-'));
+      const targetPath = resolvePath(targetArg || state.cwd);
+      const node = getNode(targetPath);
+
+      if (!node) {
+        printLine(`<span class="text-rose-400">ls: não foi possível acessar '${escapeHtml(targetArg || '')}': Arquivo ou diretório inexistente</span>`);
+        return;
+      }
+      if (node.type === 'file') {
+        printLine(escapeHtml(targetArg));
+        return;
+      }
+
+      let entries = Object.keys(node.children).sort();
+      if (!showAll) entries = entries.filter(name => !name.startsWith('.'));
+
+      if (entries.length === 0) return;
+
+      if (showLong) {
+        printLine(`<span class="text-slate-500">total ${entries.length * 4}</span>`);
+        entries.forEach(name => {
+          const item = node.children[name];
+          const isDir = item.type === 'dir';
+          const perms = isDir ? 'drwxr-xr-x' : '-rw-r--r--';
+          const size = isDir ? '4096' : String(item.content.length).padStart(4, ' ');
+          const color = isDir ? 'text-cyan-400 font-bold' : (name.startsWith('.') ? 'text-amber-300' : 'text-slate-200');
+          printLine(`<span class="text-slate-400">${perms}</span> 1 ${state.user} ${state.user} <span class="text-slate-400">${size}</span> Dec 27 10:30 <span class="${color}">${escapeHtml(name)}${isDir ? '/' : ''}</span>`);
+        });
+      } else {
+        const formatted = entries.map(name => {
+          const item = node.children[name];
+          if (item.type === 'dir') return `<span class="text-cyan-400 font-bold">${escapeHtml(name)}/</span>`;
+          if (name.startsWith('.')) return `<span class="text-amber-300">${escapeHtml(name)}</span>`;
+          return `<span class="text-slate-200">${escapeHtml(name)}</span>`;
+        }).join('   ');
+        printLine(formatted);
+      }
+    }
+
+    function cmdCd(target) {
+      const newPath = resolvePath(target || '~');
+      const node = getNode(newPath);
+      if (!node) {
+        printLine(`<span class="text-rose-400">bash: cd: ${escapeHtml(target)}: Arquivo ou diretório inexistente</span>`);
+        return;
+      }
+      if (node.type !== 'dir') {
+        printLine(`<span class="text-rose-400">bash: cd: ${escapeHtml(target)}: Não é um diretório</span>`);
+        return;
+      }
+      state.cwd = newPath;
+      updatePromptUI();
+    }
+
+    function cmdCat(target) {
+      if (!target) {
+        printLine('<span class="text-amber-300">Uso: cat &lt;arquivo&gt;</span>');
+        return;
+      }
+      const path = resolvePath(target);
+      const node = getNode(path);
+      if (!node) {
+        printLine(`<span class="text-rose-400">cat: ${escapeHtml(target)}: Arquivo ou diretório inexistente</span>`);
+        return;
+      }
+      if (node.type === 'dir') {
+        printLine(`<span class="text-rose-400">cat: ${escapeHtml(target)}: É um diretório</span>`);
+        return;
+      }
+      const highlighted = escapeHtml(node.content).replace(/(FLAG\{[^}]+\})/g, '<span class="accent-text font-bold bg-emerald-500/15 px-1 rounded border border-emerald-500/40">$1</span>');
+      printLine(highlighted);
+    }
+
+    function cmdMkdir(target) {
+      if (!target) { printLine('<span class="text-amber-300">Uso: mkdir &lt;nome&gt;</span>'); return; }
+      const { parent, name } = getParentAndName(resolvePath(target));
+      if (!parent || parent.type !== 'dir') {
+        printLine(`<span class="text-rose-400">mkdir: não foi possível criar o diretório '${escapeHtml(target)}'</span>`);
+        return;
+      }
+      if (parent.children[name]) {
+        printLine(`<span class="text-rose-400">mkdir: '${escapeHtml(target)}' já existe</span>`);
+        return;
+      }
+      parent.children[name] = { type: 'dir', children: {} };
+    }
+
+    function cmdTouch(target) {
+      if (!target) { printLine('<span class="text-amber-300">Uso: touch &lt;arquivo&gt;</span>'); return; }
+      const { parent, name } = getParentAndName(resolvePath(target));
+      if (!parent || parent.type !== 'dir') {
+        printLine(`<span class="text-rose-400">touch: não foi possível criar '${escapeHtml(target)}'</span>`);
+        return;
+      }
+      if (!parent.children[name]) {
+        parent.children[name] = { type: 'file', content: '' };
+      }
+    }
+
+    function cmdRm(target) {
+      if (!target) { printLine('<span class="text-amber-300">Uso: rm &lt;arquivo/pasta&gt;</span>'); return; }
+      const { parent, name } = getParentAndName(resolvePath(target));
+      if (!parent || !parent.children[name]) {
+        printLine(`<span class="text-rose-400">rm: não foi possível remover '${escapeHtml(target)}': Arquivo ou diretório inexistente</span>`);
+        return;
+      }
+      delete parent.children[name];
+      printLine(`<span class="text-slate-400">Removido: ${escapeHtml(target)}</span>`);
+    }
+
+    function handleEchoRedirect(raw) {
+      const idx = raw.indexOf('>');
+      const textPart = raw.slice(5, idx).trim().replace(/^["']|["']$/g, '');
+      const filePart = raw.slice(idx + 1).trim();
+      if (!filePart) {
+        printLine('<span class="text-rose-400">bash: erro de sintaxe próximo ao token `>`</span>');
+        return;
+      }
+      const { parent, name } = getParentAndName(resolvePath(filePart));
+      if (!parent || parent.type !== 'dir') {
+        printLine(`<span class="text-rose-400">bash: ${escapeHtml(filePart)}: Diretório inexistente</span>`);
+        return;
+      }
+      parent.children[name] = { type: 'file', content: textPart };
+    }
+
+    function cmdGrep(args) {
+      if (args.length < 2) {
+        printLine('<span class="text-amber-300">Uso: grep &lt;texto&gt; &lt;arquivo&gt;</span>');
+        return;
+      }
+      const query = args[0].replace(/^["']|["']$/g, '');
+      const file = args[1];
+      const node = getNode(resolvePath(file));
+      if (!node || node.type !== 'file') {
+        printLine(`<span class="text-rose-400">grep: ${escapeHtml(file)}: Arquivo inexistente</span>`);
+        return;
+      }
+      const lines = node.content.split('\n').filter(l => l.toLowerCase().includes(query.toLowerCase()));
+      if (lines.length === 0) return;
+      lines.forEach(line => {
+        const re = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+        printLine(escapeHtml(line).replace(re, '<span class="bg-amber-500/30 text-amber-300 font-bold">$1</span>'));
+      });
+    }
+
+    function cmdFind(term) {
+      if (!term) { printLine('<span class="text-amber-300">Uso: find &lt;nome&gt;</span>'); return; }
+      const results = [];
+      function walk(node, path) {
+        if (node.type === 'dir') {
+          for (const [k, v] of Object.entries(node.children)) {
+            const p = (path === '/' ? '' : path) + '/' + k;
+            if (k.toLowerCase().includes(term.toLowerCase())) results.push(p);
+            walk(v, p);
+          }
+        }
+      }
+      walk(getCurrentFS()['/'], '/');
+      if (results.length === 0) printLine('<span class="text-slate-500">Nenhum resultado encontrado.</span>');
+      else results.forEach(r => printLine(`<span class="text-cyan-300">${escapeHtml(r)}</span>`));
+    }
+
+    // =========================================================================
+    // COMANDOS DE HACKING SIMULADOS
+    // =========================================================================
+    async function cmdNmap(target) {
+      const host = target || '192.168.1.10';
+      printLine(`Starting Nmap 7.94 ( https://nmap.org ) at ${new Date().toLocaleTimeString('pt-BR')}`);
+      const status = printLine(`<span class="text-slate-400">[*] Escaneando ${escapeHtml(host)}... [0%]</span>`);
+      for (const pct of [22, 48, 76, 100]) {
+        await sleep(260);
+        status.innerHTML = `<span class="text-slate-400">[*] Escaneando ${escapeHtml(host)}... [${pct}%]</span>`;
+      }
+      printLine(`Nmap scan report for <span class="text-cyan-400 font-bold">${escapeHtml(host)}</span>`);
+      printLine(`Host is <span class="text-emerald-400 font-bold">up</span> (0.014s latency).`);
+      printLine(`PORT     STATE    SERVICE    VERSION`);
+      printLine(`<span class="text-emerald-400">22/tcp   open</span>     ssh        OpenSSH 9.2p1 Debian`);
+      printLine(`<span class="text-emerald-400">80/tcp   open</span>     http       nginx 1.24.0`);
+      printLine(`<span class="text-amber-300">443/tcp  filtered</span> https      —`);
+      printLine(`<span class="text-emerald-400">3306/tcp open</span>     mysql      MySQL 8.0.35`);
+      printLine(`\nNmap done: 1 IP address (1 host up) scanned in 1.12 seconds`);
+    }
+
+    async function cmdPing(host) {
+      const target = host || 'darkcorp.local';
+      printLine(`PING ${escapeHtml(target)} (192.168.1.10) 56(84) bytes of data.`);
+      for (let i = 1; i <= 4; i++) {
+        await sleep(320);
+        const ms = (Math.random() * 18 + 6).toFixed(1);
+        printLine(`64 bytes from 192.168.1.10: icmp_seq=${i} ttl=64 time=<span class="text-emerald-400">${ms} ms</span>`);
+      }
+      printLine(`--- ${escapeHtml(target)} ping statistics ---`);
+      printLine(`4 packets transmitted, 4 received, 0% packet loss`);
+    }
+
+    async function cmdWhois(domain) {
+      const d = domain || 'darkcorp.local';
+      printLine(`<span class="text-slate-400">[*] Consultando servidor WHOIS para ${escapeHtml(d)}...</span>`);
+      await sleep(350);
+      printLine(
+`<span class="text-cyan-400">Domain Name:</span> ${escapeHtml(d.toUpperCase())}
+<span class="text-cyan-400">Registrar:</span> CyberShield Domains Inc. (Simulado)
+<span class="text-cyan-400">Created Date:</span> 2022-04-18T14:22:00Z
+<span class="text-cyan-400">Expiry Date:</span> 2028-04-18T14:22:00Z
+<span class="text-cyan-400">Name Server:</span> ns1.darkcorp.local
+<span class="text-cyan-400">Status:</span> clientTransferProhibited
+<span class="text-cyan-400">Tech Email:</span> admin@${escapeHtml(d)}`
+      );
+    }
+
+    async function cmdSsh(arg) {
+      if (!arg || !arg.includes('@')) {
+        printLine('<span class="text-amber-300">Uso: ssh usuario@ip (ex: ssh admin@192.168.1.10)</span>');
+        return;
+      }
+      const [user, ip] = arg.split('@');
+      printLine(`<span class="text-slate-400">Conectando em ${escapeHtml(ip)} na porta 22...</span>`);
+      await sleep(450);
+      if (ip === '192.168.1.10' || ip === 'darkcorp.local') {
+        printLine(`<span class="text-emerald-400">[+] Chave ECDSA verificada.</span>`);
+        await sleep(350);
+        printLine(`<span class="text-emerald-400">[+] Autenticado como '${escapeHtml(user || 'admin')}' em DarkCorp Server!</span>`);
+        printLine(`<span class="text-slate-400">Digite 'ls' para explorar ou 'exit' para retornar ao Kali.</span>`);
+        state.env = 'remote';
+        state.user = 'admin';
+        state.host = 'darkcorp';
+        state.cwd = '/home/admin';
+        updatePromptUI();
+      } else {
+        printLine(`<span class="text-rose-400">ssh: connect to host ${escapeHtml(ip)} port 22: Connection timed out</span>`);
+      }
+    }
+
+    function cmdExit() {
+      if (state.env === 'remote') {
+        state.env = 'local';
+        state.user = 'root';
+        state.host = 'kali';
+        state.cwd = '/home/root';
+        updatePromptUI();
+        printLine('<span class="text-amber-300">Conexão com darkcorp encerrada. De volta ao Kali Linux.</span>');
+      } else {
+        printLine('<span class="text-slate-400">Você já está no terminal local. Use `clear` para limpar a tela.</span>');
+      }
+    }
+
+    async function cmdHydra(target) {
+      const t = target || '192.168.1.10';
+      printLine(`<span class="text-amber-400">Hydra v9.5</span> starting simulated brute-force against <span class="text-cyan-400">${escapeHtml(t)}</span> (ssh)...`);
+      const words = ['123456', 'admin', 'qwerty', 'darkcorp', 'password'];
+      for (let i = 0; i < words.length; i++) {
+        await sleep(300);
+        printLine(`[ATTEMPT ${i + 1}/${words.length}] host: ${escapeHtml(t)}  login: admin  pass: <span class="text-slate-400">${words[i]}</span>`);
+      }
+      printLine(`<span class="text-emerald-400 font-bold">[22][ssh] host: ${escapeHtml(t)}   login: admin   password: password</span>`);
+      printLine(`1 target successfully completed, 1 valid password found.`);
+    }
+
+    async function cmdCrack(hash) {
+      if (!hash) {
+        printLine('<span class="text-amber-300">Uso: crack &lt;hash_md5&gt; (ex: crack 5f4dcc3b5aa765d61d8327deb882cf99)</span>');
+        return;
+      }
+      printLine(`<span class="text-cyan-400">[*] Hashcat-Lite iniciando ataque de dicionário...</span>`);
+      const barLine = printLine(`[░░░░░░░░░░░░░░░░░░░░] 0%`);
+      for (let i = 1; i <= 20; i++) {
+        await sleep(75);
+        const filled = '█'.repeat(i);
+        const empty = '░'.repeat(20 - i);
+        barLine.innerHTML = `<span class="accent-text">[${filled}${empty}]</span> ${i * 5}%`;
+      }
+      if (hash === '5f4dcc3b5aa765d61d8327deb882cf99') {
+        printLine(`<span class="text-emerald-400 font-bold">[+] CRACKED!</span> ${hash} : <span class="text-amber-300 font-bold">password</span>`);
+        printLine(`Flag desbloqueada: <span class="accent-text font-bold bg-emerald-500/15 px-1 rounded border border-emerald-500/40">FLAG{PASSWORD_CRACKED}</span>`);
+      } else {
+        printLine(`<span class="text-emerald-400">[+] Resultado simulado:</span> ${escapeHtml(hash)} : <span class="text-amber-300">kali2026</span>`);
+      }
+    }
+
+    async function cmdHack() {
+      const steps = [
+        '<span class="text-cyan-400">[INIT]</span> Carregando módulos de exploração (metasploit-sim)...',
+        '<span class="text-amber-400">[SCAN]</span> Detectando firewall e bypassando regras WAF...',
+        '<span class="text-slate-300">[NET ]</span> Estabelecendo túnel criptografado via proxy 10.13.37.99...',
+        '<span class="text-rose-400">[EXPLOIT]</span> Injetando payload CVE-2026-1337 na porta 80...',
+        '<span class="text-emerald-400">[SHELL]</span> Reverse shell recebida! Escalando privilégios...',
+        '<span class="text-emerald-400 font-bold">[ROOT ] ACESSO CONCEDIDO!</span> Bem-vindo ao mainframe (simulado).'
+      ];
+      for (const s of steps) {
+        printLine(s);
+        await sleep(380);
+      }
+    }
+
+    // =========================================================================
+    // EFEITO MATRIX EM CANVAS FULLSCREEN
+    // =========================================================================
+    function startMatrix() {
+      const canvas = document.getElementById('matrixCanvas');
+      const hint = document.getElementById('matrixHint');
+      const ctx = canvas.getContext('2d');
+      canvas.classList.remove('hidden');
+      hint.classList.remove('hidden');
+      state.matrixActive = true;
+
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const fontSize = 16;
+      const cols = Math.floor(canvas.width / fontSize);
+      const drops = Array(cols).fill(1);
+      const chars = 'アイウエオカキクケコサシスセソタチツテト0123456789ABCDEF$#@&%';
+
+      function draw() {
+        if (!state.matrixActive) return;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.06)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#00ff9c';
+        ctx.font = `${fontSize}px monospace`;
+        for (let i = 0; i < drops.length; i++) {
+          const text = chars[Math.floor(Math.random() * chars.length)];
+          ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+          if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) {
+            drops[i] = 0;
+          }
+          drops[i]++;
+        }
+        state.matrixAnimId = requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    function stopMatrix() {
+      if (!state.matrixActive) return;
+      state.matrixActive = false;
+      cancelAnimationFrame(state.matrixAnimId);
+      document.getElementById('matrixCanvas').classList.add('hidden');
+      document.getElementById('matrixHint').classList.add('hidden');
+      commandInput.focus();
+    }
+
+    document.getElementById('matrixCanvas').addEventListener('click', stopMatrix);
+
+    // =========================================================================
+    // MISSÕES CTF & UI INTERATIVA
+    // =========================================================================
+    function renderMissions() {
+      const container = document.getElementById('missionsList');
+      container.innerHTML = missions.map(m => {
+        const done = state.completedMissions.has(m.id);
+        return `
+          <div class="p-3 rounded-xl border ${done ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-slate-800 bg-slate-900/60'} transition">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <h4 class="text-xs font-bold ${done ? 'text-emerald-300' : 'text-slate-200'}">${m.title}</h4>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${done ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">${done ? '✓ FEITO' : 'PENDENTE'}</span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-snug mb-2">${m.desc}</p>
+            <button onclick="runQuickCmd('${m.hint}')" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 accent-text transition">
+              Testar: ${m.hint}
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      const count = state.completedMissions.size;
+      document.getElementById('ctfCounterBadge').textContent = `${count}/${missions.length}`;
+      document.getElementById('ctfProgressText').textContent = `${count} de ${missions.length}`;
+      document.getElementById('ctfProgressBar').style.width = `${(count / missions.length) * 100}%`;
+    }
+
+    function submitFlag() {
+      const input = document.getElementById('flagInput');
+      const feedback = document.getElementById('flagFeedback');
+      const val = input.value.trim();
+      const match = missions.find(m => m.flag.toLowerCase() === val.toLowerCase());
+
+      feedback.classList.remove('hidden', 'text-emerald-400', 'text-rose-400', 'text-amber-300');
+      if (match) {
+        if (state.completedMissions.has(match.id)) {
+          feedback.textContent = 'Essa flag já foi registrada!';
+          feedback.classList.add('text-amber-300');
+        } else {
+          state.completedMissions.add(match.id);
+          renderMissions();
+          feedback.textContent = `✓ Flag aceita! Missão "${match.title}" concluída.`;
+          feedback.classList.add('text-emerald-400');
+          printLine(`\n<span class="text-emerald-400 font-bold">🎯 [CTF] Missão concluída: ${match.title} (${state.completedMissions.size}/${missions.length})</span>`);
+        }
+        input.value = '';
+      } else {
+        feedback.textContent = '✗ Flag inválida. Continue explorando!';
+        feedback.classList.add('text-rose-400');
+      }
+    }
+
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      state.sidebarOpen = !state.sidebarOpen;
+      if (state.sidebarOpen) {
+        sidebar.classList.remove('translate-x-full', 'lg:hidden');
+      } else {
+        sidebar.classList.add('translate-x-full', 'lg:hidden');
+      }
+    }
+
+    function switchSideTab(tab) {
+      const isMissions = tab === 'missions';
+      document.getElementById('sideTabMissions').classList.toggle('hidden', !isMissions);
+      document.getElementById('sideTabGuide').classList.toggle('hidden', isMissions);
+      document.getElementById('tabBtnMissions').className = isMissions
+        ? 'py-2.5 text-center border-b-2 accent-border accent-text bg-slate-900/40 transition'
+        : 'py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+      document.getElementById('tabBtnGuide').className = !isMissions
+        ? 'py-2.5 text-center border-b-2 accent-border accent-text bg-slate-900/40 transition'
+        : 'py-2.5 text-center border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+    }
+
+    function setTheme(theme) {
+      if (theme === 'green') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', theme);
+    }
+
+    function toggleCRT() {
+      state.crtEnabled = !state.crtEnabled;
+      document.getElementById('crtOverlay').classList.toggle('hidden-crt', !state.crtEnabled);
+      document.getElementById('crtDot').className = state.crtEnabled
+        ? 'w-1.5 h-1.5 rounded-full bg-emerald-400'
+        : 'w-1.5 h-1.5 rounded-full bg-slate-600';
+    }
+
+    function runQuickCmd(cmd) {
+      if (state.isBusy) return;
+      commandInput.value = '';
+      executeCommand(cmd);
+      commandInput.focus();
+    }
+
+    function handleExecuteFromButton() {
+      const val = commandInput.value;
+      commandInput.value = '';
+      executeCommand(val);
+      commandInput.focus();
+    }
+
+    // =========================================================================
+    // EVENTOS DE TECLADO (ENTER, SETAS HISTÓRICO, TAB AUTOCOMPLETAR)
+    // =========================================================================
+    window.addEventListener('keydown', (e) => {
+      if (state.matrixActive) {
+        stopMatrix();
+        e.preventDefault();
+      }
+    });
+
+    commandInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (state.isBusy) return;
+        const val = commandInput.value;
+        commandInput.value = '';
+        executeCommand(val);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (state.historyIndex > 0) {
+          state.historyIndex--;
+          commandInput.value = state.history[state.historyIndex];
+        }
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (state.historyIndex < state.history.length - 1) {
+          state.historyIndex++;
+          commandInput.value = state.history[state.historyIndex];
+        } else {
+          state.historyIndex = state.history.length;
+          commandInput.value = '';
+        }
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const val = commandInput.value;
+        const parts = val.split(/\s+/);
+        if (parts.length === 1) {
+          const match = availableCommands.find(c => c.startsWith(parts[0]));
+          if (match) commandInput.value = match + ' ';
+        } else {
+          const last = parts[parts.length - 1];
+          const dirNode = getNode(state.cwd);
+          if (dirNode && dirNode.type === 'dir') {
+            const match = Object.keys(dirNode.children).find(n => n.startsWith(last));
+            if (match) {
+              parts[parts.length - 1] = match;
+              commandInput.value = parts.join(' ');
+            }
+          }
+        }
+      }
+    });
+
+    document.getElementById('flagInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitFlag();
+    });
+
+    // =========================================================================
+    // RELÓGIO E MÉTRICAS SIMULADAS (CPU/RAM)
+    // =========================================================================
+    function updateStats() {
+      const now = new Date();
+      document.getElementById('clock').textContent = now.toLocaleTimeString('pt-BR');
+      const cpu = Math.floor(Math.random() * 18) + (state.isBusy ? 45 : 6);
+      const ram = (1.2 + Math.random() * 0.6).toFixed(1);
+      document.getElementById('cpuVal').textContent = `${cpu}%`;
+      document.getElementById('ramVal').textContent = `${ram}/8G`;
+    }
+
+    // Inicialização
+    window.addEventListener('load', () => {
+      renderMissions();
+      updatePromptUI();
+      showWelcomeBanner();
+      updateStats();
+      setInterval(updateStats, 2000);
+      commandInput.focus();
+    });
+  </script>
+</body>
+</html>
